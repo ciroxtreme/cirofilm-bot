@@ -339,11 +339,12 @@ def get_download_links_from_gateway(dl_gateway: str):
     gw_slug = parts[-1]
 
     downloads = []
-    gateway_url = f"https://dadadidi.de/{gw_slug}/"
+    # Format halaman gateway resmi dadadidi adalah /get/{slug}
+    gateway_url = f"https://dadadidi.de/get/{gw_slug}"
     turnstile_token = solve_turnstile_token(gateway_url, DEFAULT_SITEKEY)
     if not turnstile_token:
-        # Coba fallback solve dengan format tanpa trailing slash jika diperlukan
-        turnstile_token = solve_turnstile_token(f"https://dadadidi.de/{gw_slug}", DEFAULT_SITEKEY)
+        # Coba fallback format trailing slash
+        turnstile_token = solve_turnstile_token(f"https://dadadidi.de/get/{gw_slug}/", DEFAULT_SITEKEY)
 
     if turnstile_token:
         headers = {
@@ -382,8 +383,8 @@ def get_download_links_from_gateway(dl_gateway: str):
 
 def get_episode_download(ep_slug: str):
     """Ambil link download untuk satu episode spesifik langsung via gateway dadadidi.de"""
-    # Shortcut langsung: gateway dadadidi.de menggunakan format https://dadadidi.de/{ep_slug}
-    direct_gw = f"https://dadadidi.de/{ep_slug}"
+    # Shortcut langsung: gateway dadadidi.de menggunakan format https://dadadidi.de/get/{ep_slug}
+    direct_gw = f"https://dadadidi.de/get/{ep_slug}"
     print(f"[direct gateway] Mengambil link langsung dari {direct_gw}...")
     downloads = get_download_links_from_gateway(direct_gw)
     
@@ -475,9 +476,9 @@ def get_movie_detail(slug: str):
             downloads = get_download_links_from_gateway(dl_gateway)
 
     # Fallback jika scraping halaman LK21 gagal/kosong atau tidak ada link download:
-    # Coba langsung tembus direct gateway dadadidi berbasis slug film!
+    # Coba langsung tembus direct gateway dadadidi /get/{slug} berbasis slug film!
     if not downloads:
-        direct_dada = f"https://dadadidi.de/{slug}/"
+        direct_dada = f"https://dadadidi.de/get/{slug}"
         try:
             print(f"[direct gateway fallback] Mencoba direct gateway: {direct_dada}")
             downloads = get_download_links_from_gateway(direct_dada)
