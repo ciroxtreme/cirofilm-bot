@@ -487,7 +487,7 @@ def handle_download_callback(call):
     
     status_msg = bot.send_message(
         call.message.chat.id,
-        "⏳ <i>Menembus gateway Turnstile & mengekstrak direct link... (butuh ~3-5 detik)</i>"
+        "⏳ <i>Menembus proteksi Turnstile & mengekstrak link download direct tanpa iklan... (butuh ~15-25 detik, mohon tunggu)</i>"
     )
 
     try:

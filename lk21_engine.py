@@ -344,12 +344,15 @@ def get_download_links_from_gateway(dl_gateway: str):
     downloads = []
     # Format halaman gateway resmi dadadidi adalah /get/{slug}
     gateway_url = f"https://dadadidi.de/get/{gw_slug}"
+    print(f"[gateway] Memulai solver Turnstile untuk {gateway_url}...")
     turnstile_token = solve_turnstile_token(gateway_url, DEFAULT_SITEKEY)
     if not turnstile_token:
         # Coba fallback format trailing slash
+        print(f"[gateway] Mencoba fallback solver: {gateway_url}/...")
         turnstile_token = solve_turnstile_token(f"https://dadadidi.de/get/{gw_slug}/", DEFAULT_SITEKEY)
 
     if turnstile_token:
+        print(f"[gateway] Token Turnstile berhasil didapat! Mengambil tabel link download dari verifying.php...")
         headers = {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
             "Referer": gateway_url,
@@ -364,7 +367,7 @@ def get_download_links_from_gateway(dl_gateway: str):
                 headers=headers,
                 data=data,
                 impersonate="safari17_0",
-                timeout=15
+                timeout=25
             )
             if r.status_code == 200 and "table" in r.text:
                 table_soup = BeautifulSoup(r.text, "html.parser")
@@ -379,8 +382,13 @@ def get_download_links_from_gateway(dl_gateway: str):
                                 "quality": a_tag.text.strip(),
                                 "url": a_tag.get("href")
                             })
+                print(f"[gateway] Berhasil mengekstrak {len(downloads)} link download direct!")
+            else:
+                print(f"[gateway warning] verifying.php returned: {r.status_code} ({r.text[:150]})")
         except Exception as e:
             print(f"[verifying.php error] {e}")
+    else:
+        print(f"[gateway error] Gagal mendapatkan token Turnstile untuk {gw_slug}")
             
     return downloads
 
