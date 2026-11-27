@@ -474,6 +474,16 @@ def get_movie_detail(slug: str):
         if dl_gateway:
             downloads = get_download_links_from_gateway(dl_gateway)
 
+    # Fallback jika scraping halaman LK21 gagal/kosong atau tidak ada link download:
+    # Coba langsung tembus direct gateway dadadidi berbasis slug film!
+    if not downloads:
+        direct_dada = f"https://dadadidi.de/{slug}/"
+        try:
+            print(f"[direct gateway fallback] Mencoba direct gateway: {direct_dada}")
+            downloads = get_download_links_from_gateway(direct_dada)
+        except Exception as e:
+            print(f"[direct gateway fallback err] {e}")
+
     # Selalu kembalikan object detail agar user tetap mendapatkan kartu film & tombol nonton di web LK21 aktif
     return {
         "title": title,

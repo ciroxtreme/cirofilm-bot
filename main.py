@@ -18,6 +18,22 @@ print("🤖 Cirofilm_bot is initializing (On-Demand GitHub Actions Edition)...")
 _dk_counter = itertools.count(1)
 DK_CACHE = {}
 
+def dk_cache_put(data):
+    key = f"c_{next(_dk_counter)}"
+    if len(DK_CACHE) > 1500:
+        for k in list(DK_CACHE.keys())[:300]:
+            DK_CACHE.pop(k, None)
+    DK_CACHE[key] = data
+    return key
+
+def dk_cache_get(key_or_val):
+    """Ambil data dari DK_CACHE. Jika string format dict/metadata, kembalikan."""
+    if not key_or_val:
+        return None
+    if isinstance(key_or_val, dict):
+        return key_or_val
+    return DK_CACHE.get(key_or_val)
+
 # Idle timer management (1 jam = 3600 detik)
 IDLE_TIMEOUT_SECONDS = 3600
 last_activity_time = time.time()
@@ -84,14 +100,6 @@ def idle_checker_thread():
             print(f"⏰ Idle timeout reached ({int(idle_duration)}s >= {IDLE_TIMEOUT_SECONDS}s).")
             shutdown_bot(reason="timeout")
             break
-
-def dk_cache_put(data):
-    key = f"c_{next(_dk_counter)}"
-    if len(DK_CACHE) > 1000:
-        for k in list(DK_CACHE.keys())[:200]:
-            DK_CACHE.pop(k, None)
-    DK_CACHE[key] = data
-    return key
 
 @bot.message_handler(commands=["stop", "off"])
 def handle_stop(message):
@@ -245,16 +253,33 @@ def execute_paged_search(chat_id: int, message_id: int, cid: str):
                 icon = "📺" if is_series else "🎬"
                 ep_tag = f" [{it['episodes_count']} Eps]" if is_series and it.get("episodes_count") else ""
                 btn_text = f"{icon} {it['title']} ({it['year']}){ep_tag} ⭐ {it['rating']}"
-                item_cid = dk_cache_put(it["slug"])
-                cb_data = f"ser:{item_cid}" if is_series else f"dl:{item_cid}"
+                # Simpan metadata lengkap di cache
+                meta = {
+                    "slug": it["slug"],
+                    "title": it["title"],
+                    "year": it.get("year", ""),
+                    "rating": it.get("rating", ""),
+                    "poster": f"https://poster.assetsy.de/wp-content/uploads/{it['poster']}" if it.get("poster") else "",
+                    "type": it["type"]
+                }
+                item_cid = dk_cache_put(meta)
+                # Jika slug cukup pendek (<=50 byte), sertakan langsung di callback_data agar kebal restart!
+                if len(it["slug"]) <= 50:
+                    cb_data = f"ser:s:{it['slug']}" if is_series else f"dl:s:{it['slug']}"
+                else:
+                    cb_data = f"ser:{item_cid}" if is_series else f"dl:{item_cid}"
                 markup.add(InlineKeyboardButton(btn_text, callback_data=cb_data))
 
         if results_dk:
             markup.add(InlineKeyboardButton("➖➖ 🇰🇷 DRAKOR.KITA.MOBI ➖➖", callback_data="noop"))
             for dk in results_dk[:6]:
                 btn_text = f"🎬 {dk['title']}"
-                item_cid = dk_cache_put(dk["slug"])
-                markup.add(InlineKeyboardButton(btn_text, callback_data=f"dk:{item_cid}"))
+                if len(dk["slug"]) <= 50:
+                    cb_data = f"dk:s:{dk['slug']}"
+                else:
+                    item_cid = dk_cache_put(dk["slug"])
+                    cb_data = f"dk:{item_cid}"
+                markup.add(InlineKeyboardButton(btn_text, callback_data=cb_data))
 
         # Tombol Navigasi Pagination
         nav_buttons = []
@@ -313,7 +338,24 @@ def handle_noop(call):
 def handle_series_callback(call):
     update_activity(call.message.chat.id)
     raw_val = call.data.replace("ser:", "")
-    slug = DK_CACHE.get(raw_val, raw_val)
+    slug = ""
+    cached_meta = {}
+    if raw_val.startswith("s:"):
+        slug = raw_val[2:]
+    else:
+        cached = dk_cache_get(raw_val)
+        if isinstance(cached, dict):
+            slug = cached.get("slug", "")
+            cached_meta = cached
+        elif isinstance(cached, str):
+            slug = cached
+        else:
+            slug = raw_val
+
+    if not slug or (slug.startswith("c_") and slug[2:].isdigit()):
+        bot.answer_callback_query(call.id, "⚠️ Sesi tombol telah kedaluwarsa. Silakan cari judulnya lagi ya!")
+        return
+
     bot.answer_callback_query(call.id, "Memuat daftar episode series...")
 
     status_msg = bot.send_message(
@@ -323,7 +365,7 @@ def handle_series_callback(call):
 
     try:
         detail = lk21_engine.get_series_detail(slug)
-        if not detail:
+        if not detail or not detail.get("episodes"):
             err_detail = getattr(lk21_engine, "LAST_ERROR", "Tidak ada error tercatat")
             bot.edit_message_text(
                 f"❌ Gagal memuat episode series.\n\n<code>Info Solver: {err_detail}</code>",
@@ -338,8 +380,12 @@ def handle_series_callback(call):
         # Susun tombol 3-4 kolom per baris agar rapi
         row = []
         for ep in episodes:
-            ep_cid = dk_cache_put(ep["slug"])
-            btn = InlineKeyboardButton(ep["label"], callback_data=f"ep:{ep_cid}")
+            if len(ep["slug"]) <= 50:
+                cb_data = f"ep:s:{ep['slug']}"
+            else:
+                ep_cid = dk_cache_put(ep["slug"])
+                cb_data = f"ep:{ep_cid}"
+            btn = InlineKeyboardButton(ep["label"], callback_data=cb_data)
             row.append(btn)
             if len(row) == 3:
                 markup.row(*row)
@@ -355,10 +401,11 @@ def handle_series_callback(call):
 
         bot.delete_message(call.message.chat.id, status_msg.message_id)
 
-        if detail.get("poster"):
+        poster_url = detail.get("poster") or cached_meta.get("poster")
+        if poster_url:
             bot.send_photo(
                 call.message.chat.id,
-                photo=detail["poster"],
+                photo=poster_url,
                 caption=caption,
                 reply_markup=markup
             )
@@ -376,7 +423,10 @@ def handle_series_callback(call):
 @bot.callback_query_handler(func=lambda call: call.data.startswith("ep:"))
 def handle_episode_callback(call):
     raw_val = call.data.replace("ep:", "")
-    ep_slug = DK_CACHE.get(raw_val, raw_val)
+    if raw_val.startswith("s:"):
+        ep_slug = raw_val[2:]
+    else:
+        ep_slug = DK_CACHE.get(raw_val, raw_val)
     bot.answer_callback_query(call.id, f"Mengekstrak download {ep_slug}...")
 
     status_msg = bot.send_message(
@@ -414,7 +464,25 @@ def handle_episode_callback(call):
 @bot.callback_query_handler(func=lambda call: call.data.startswith("dl:"))
 def handle_download_callback(call):
     raw_val = call.data.replace("dl:", "")
-    slug = DK_CACHE.get(raw_val, raw_val)
+    slug = ""
+    cached_meta = {}
+    if raw_val.startswith("s:"):
+        slug = raw_val[2:]
+    else:
+        cached = dk_cache_get(raw_val)
+        if isinstance(cached, dict):
+            slug = cached.get("slug", "")
+            cached_meta = cached
+        elif isinstance(cached, str):
+            slug = cached
+        else:
+            slug = raw_val
+
+    # Cegah query string internal seperti c_1, c_2 dijadikan slug
+    if not slug or (slug.startswith("c_") and slug[2:].isdigit()):
+        bot.answer_callback_query(call.id, "⚠️ Sesi tombol telah kedaluwarsa. Silakan cari judulnya lagi ya!")
+        return
+
     bot.answer_callback_query(call.id, "Sedang memproses link download...")
     
     status_msg = bot.send_message(
@@ -425,32 +493,40 @@ def handle_download_callback(call):
     try:
         detail = lk21_engine.get_movie_detail(slug)
         if not detail:
-            err_detail = getattr(lk21_engine, "LAST_ERROR", "Tidak ada error tercatat")
-            bot.edit_message_text(
-                f"❌ Gagal memuat detail film.\n\n<code>Info Solver: {err_detail}</code>",
-                chat_id=call.message.chat.id,
-                message_id=status_msg.message_id
-            )
-            return
+            detail = {
+                "title": cached_meta.get("title", slug.replace("-", " ").title()),
+                "poster": cached_meta.get("poster", ""),
+                "synopsis": "",
+                "downloads": []
+            }
+        else:
+            # Lengkapi metadata dari pencarian jika scraping web kosong
+            if not detail.get("poster") and cached_meta.get("poster"):
+                detail["poster"] = cached_meta["poster"]
+            if cached_meta.get("title") and ("C_" in detail.get("title", "") or detail.get("title") == slug):
+                detail["title"] = cached_meta["title"]
 
         markup = InlineKeyboardMarkup()
         active_domain = lk21_engine.get_active_lk21_domain()
-        if detail["downloads"]:
+        if detail.get("downloads"):
             for dl in detail["downloads"]:
                 label = f"📥 {dl['provider']} [{dl['quality']}]"
                 markup.add(InlineKeyboardButton(label, url=dl["url"]))
         else:
             markup.add(InlineKeyboardButton("🌐 Tonton di Web LK21", url=f"{active_domain}/{slug}"))
 
+        synopsis_txt = detail.get("synopsis", "")
+        synopsis_display = f"\n\n📝 <b>Sinopsis:</b>\n<i>{synopsis_txt[:350]}...</i>" if synopsis_txt else ""
+
         caption = (
-            f"🎬 <b>{detail['title']}</b>\n\n"
-            f"📝 <b>Sinopsis:</b>\n<i>{detail['synopsis'][:350]}...</i>\n\n"
+            f"🎬 <b>{detail['title']}</b>"
+            f"{synopsis_display}\n\n"
             f"⚡ <b>Pilih direct link download di bawah ini (Tanpa Iklan):</b>"
         )
 
         bot.delete_message(call.message.chat.id, status_msg.message_id)
 
-        if detail["poster"]:
+        if detail.get("poster"):
             bot.send_photo(
                 call.message.chat.id,
                 photo=detail["poster"],
@@ -472,7 +548,10 @@ def handle_download_callback(call):
 @bot.callback_query_handler(func=lambda call: call.data.startswith("dk:"))
 def handle_drakorkita_episodes(call):
     cid = call.data.replace("dk:", "")
-    slug = DK_CACHE.get(cid, cid)
+    if cid.startswith("s:"):
+        slug = cid[2:]
+    else:
+        slug = DK_CACHE.get(cid, cid)
     bot.answer_callback_query(call.id, "Memuat episode DrakorKita...")
 
     status_msg = bot.send_message(
