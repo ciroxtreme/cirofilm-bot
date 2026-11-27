@@ -25,7 +25,48 @@ if not os.path.exists(CHALLENGE_BIN):
 if not os.path.exists(PROFILE_JSON):
     PROFILE_JSON = "/home/container/files/cfsolve-repo/profiles/safari-26-ios.json"
 
-BASE_LK21 = "https://tv13.lk21official.cc"
+
+# --- DYNAMIC LK21 ACTIVE DOMAIN RESOLVER ---
+DEFAULT_BASE_LK21 = "https://tv13.lk21official.cc"
+CURRENT_BASE_LK21 = DEFAULT_BASE_LK21
+_last_domain_check = 0
+
+def get_active_lk21_domain() -> str:
+    """Otomatis mengambil domain aktif LK21 dari pusat redirect lk21.de secara fleksibel"""
+    global CURRENT_BASE_LK21, _last_domain_check
+    now = time.time()
+    # Cache domain aktif selama 10 menit (600 detik)
+    if CURRENT_BASE_LK21 and (now - _last_domain_check < 600):
+        return CURRENT_BASE_LK21
+
+    try:
+        kwargs = {
+            "impersonate": "chrome124",
+            "timeout": 6,
+            "allow_redirects": False,
+            "headers": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            }
+        }
+        if PROXY_URL:
+            kwargs["proxy"] = PROXY_URL
+        r = requests.get("https://lk21.de", **kwargs)
+        loc = r.headers.get("Location") or r.headers.get("location")
+        if loc:
+            domain = loc.strip().rstrip("/")
+            if not domain.startswith("http"):
+                domain = "https://" + domain.lstrip("/")
+            CURRENT_BASE_LK21 = domain
+            _last_domain_check = now
+            print(f"[lk21_domain] 🎯 Berhasil auto-resolve domain LK21 aktif dari lk21.de: {CURRENT_BASE_LK21}")
+            return CURRENT_BASE_LK21
+    except Exception as e:
+        print(f"[lk21_domain] Gagal resolve lk21.de: {e}, fallback ke {CURRENT_BASE_LK21}")
+
+    _last_domain_check = now
+    return CURRENT_BASE_LK21 or DEFAULT_BASE_LK21
+
+BASE_LK21 = get_active_lk21_domain()
 BASE_SERIES = "https://tv.nontondrama.vip"
 DEFAULT_SITEKEY = "0x4AAAAAAD1B9GOEfUpOVP4w"
 
@@ -46,8 +87,8 @@ def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                     "Accept": "application/json, text/plain, */*",
                     "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-                    "Referer": "https://tv13.lk21official.cc/",
-                    "Origin": "https://tv13.lk21official.cc"
+                    "Referer": f"{get_active_lk21_domain()}/",
+                    "Origin": get_active_lk21_domain()
                 }
             }
             if PROXY_URL:
@@ -354,7 +395,7 @@ def get_episode_download(ep_slug: str):
 
 def get_movie_detail(slug: str):
     """Ambil detail film & direct download link"""
-    movie_url = f"{BASE_LK21}/{slug}"
+    movie_url = f"{get_active_lk21_domain()}/{slug}"
     html = fetch_smart(movie_url)
     if not html:
         return None
