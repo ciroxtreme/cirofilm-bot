@@ -394,74 +394,77 @@ def get_episode_download(ep_slug: str):
     }
 
 def get_movie_detail(slug: str):
-    """Ambil detail film & direct download link"""
+    """Ambil detail film & direct download link dengan graceful fallback (anti-stuck)"""
     movie_url = f"{get_active_lk21_domain()}/{slug}"
     html = fetch_smart(movie_url)
-    if not html:
-        return None
-        
-    soup = BeautifulSoup(html, "html.parser")
-    title_tag = soup.find("h1") or soup.find("title")
-    title = title_tag.text.strip() if title_tag else slug
     
+    # Inisialisasi fallback berbasis slug jika scraping HTML terkena challenge / 404
+    title = slug.replace("-", " ").title()
+    poster = ""
     synopsis = ""
-    syn_tag = soup.find(class_="synopsis") or soup.find("blockquote")
-    if syn_tag:
-        synopsis = syn_tag.text.strip()
-    else:
-        for p in soup.find_all("p"):
-            txt = p.text.strip()
-            if len(txt) > 60 and "GANTI PLAYER" not in txt:
-                synopsis = txt
+    downloads = []
+
+    if html:
+        soup = BeautifulSoup(html, "html.parser")
+        title_tag = soup.find("h1") or soup.find("title")
+        if title_tag:
+            title = title_tag.text.strip()
+        
+        syn_tag = soup.find(class_="synopsis") or soup.find("blockquote")
+        if syn_tag:
+            synopsis = syn_tag.text.strip()
+        else:
+            for p in soup.find_all("p"):
+                txt = p.text.strip()
+                if len(txt) > 60 and "GANTI PLAYER" not in txt:
+                    synopsis = txt
+                    break
+                    
+        # 1. Cek OpenGraph meta og:image
+        og_img = soup.find("meta", property="og:image")
+        if og_img and og_img.get("content"):
+            poster = og_img["content"].strip()
+
+        # 2. Cek twitter:image
+        if not poster:
+            tw_img = soup.find("meta", attrs={"name": "twitter:image"})
+            if tw_img and tw_img.get("content"):
+                poster = tw_img["content"].strip()
+
+        # 3. Cek container spesifik poster
+        if not poster:
+            poster_container = soup.find(class_=re.compile(r"(content-poster|movie-info|\bposter\b)", re.I))
+            if poster_container:
+                img = poster_container.find("img")
+                if img:
+                    poster = img.get("src") or img.get("data-src") or ""
+
+        # 4. Fallback jika container tidak ketemu
+        if not poster:
+            for img in soup.find_all("img"):
+                src = img.get("src") or img.get("data-src") or ""
+                if src and slug in src:
+                    poster = src
+                    break
+
+        if not poster:
+            for img in soup.find_all("img"):
+                src = img.get("src") or img.get("data-src") or ""
+                if src and any(domain in src for domain in ["poster.assetsy.de", "onty.website", "wp-content/uploads"]):
+                    poster = src
+                    break
+
+        # Cari link gateway download (dadadidi.de)
+        dl_gateway = None
+        for a in soup.find_all("a", href=True):
+            if "dadadidi.de" in a["href"]:
+                dl_gateway = a["href"]
                 break
                 
-    poster = ""
-    # 1. Cek OpenGraph meta og:image
-    og_img = soup.find("meta", property="og:image")
-    if og_img and og_img.get("content"):
-        poster = og_img["content"].strip()
+        if dl_gateway:
+            downloads = get_download_links_from_gateway(dl_gateway)
 
-    # 2. Cek twitter:image
-    if not poster:
-        tw_img = soup.find("meta", attrs={"name": "twitter:image"})
-        if tw_img and tw_img.get("content"):
-            poster = tw_img["content"].strip()
-
-    # 3. Cek container spesifik poster (content-poster / poster / movie-info)
-    if not poster:
-        poster_container = soup.find(class_=re.compile(r"(content-poster|movie-info|\bposter\b)", re.I))
-        if poster_container:
-            img = poster_container.find("img")
-            if img:
-                poster = img.get("src") or img.get("data-src") or ""
-
-    # 4. Fallback jika container tidak ketemu: cari img yang mengandung slug film
-    if not poster:
-        for img in soup.find_all("img"):
-            src = img.get("src") or img.get("data-src") or ""
-            if src and slug in src:
-                poster = src
-                break
-
-    # 5. Fallback terakhir: img pertama yang cocok domain poster (tapi hindari jika bisa)
-    if not poster:
-        for img in soup.find_all("img"):
-            src = img.get("src") or img.get("data-src") or ""
-            if src and any(domain in src for domain in ["poster.assetsy.de", "onty.website", "wp-content/uploads"]):
-                poster = src
-                break
-
-    # Cari link gateway download (dadadidi.de)
-    dl_gateway = None
-    for a in soup.find_all("a", href=True):
-        if "dadadidi.de" in a["href"]:
-            dl_gateway = a["href"]
-            break
-            
-    downloads = []
-    if dl_gateway:
-        downloads = get_download_links_from_gateway(dl_gateway)
-
+    # Selalu kembalikan object detail agar user tetap mendapatkan kartu film & tombol nonton di web LK21 aktif
     return {
         "title": title,
         "poster": poster,

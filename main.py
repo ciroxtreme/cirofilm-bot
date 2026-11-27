@@ -434,12 +434,13 @@ def handle_download_callback(call):
             return
 
         markup = InlineKeyboardMarkup()
+        active_domain = lk21_engine.get_active_lk21_domain()
         if detail["downloads"]:
             for dl in detail["downloads"]:
                 label = f"📥 {dl['provider']} [{dl['quality']}]"
                 markup.add(InlineKeyboardButton(label, url=dl["url"]))
         else:
-            markup.add(InlineKeyboardButton("🌐 Tonton di Web LK21", url=f"https://tv12.lk21official.cc/{slug}"))
+            markup.add(InlineKeyboardButton("🌐 Tonton di Web LK21", url=f"{active_domain}/{slug}"))
 
         caption = (
             f"🎬 <b>{detail['title']}</b>\n\n"
