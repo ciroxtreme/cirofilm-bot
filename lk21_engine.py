@@ -113,10 +113,13 @@ def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
 
     return fetch_with_cfsolve(clean_target)
 
+TMP_DIR = os.environ.get("TMPDIR", "/home/container/.cache/tmp" if os.path.exists("/home/container") else tempfile.gettempdir())
+os.makedirs(TMP_DIR, exist_ok=True)
+
 def fetch_with_cfsolve(target_url: str) -> str:
     """Tembus Cloudflare Challenge halaman menggunakan cfsolve"""
     global LAST_ERROR
-    out_dir = tempfile.mkdtemp(prefix="cfsolve_page_")
+    out_dir = tempfile.mkdtemp(prefix="cfsolve_page_", dir=TMP_DIR)
     try:
         cmd = [
             CHALLENGE_BIN,
@@ -162,7 +165,7 @@ def fetch_with_cfsolve(target_url: str) -> str:
 def solve_turnstile_token(page_url: str, sitekey: str = DEFAULT_SITEKEY) -> str:
     """Selesaikan Turnstile widget untuk mendapatkan validasi token"""
     global LAST_ERROR
-    out_dir = tempfile.mkdtemp(prefix="cfsolve_widget_")
+    out_dir = tempfile.mkdtemp(prefix="cfsolve_widget_", dir=TMP_DIR)
     try:
         cmd = [
             CHALLENGE_BIN,
