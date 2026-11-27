@@ -1,3 +1,4 @@
+import time
 import subprocess
 import os
 import shutil
@@ -31,6 +32,36 @@ DEFAULT_SITEKEY = "0x4AAAAAAD1B9GOEfUpOVP4w"
 LAST_ERROR = ""
 
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
+
+
+def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
+    """Ambil data cerdas: coba curl_cffi direct / WARP dulu, jika 403 / Turnstile challenge baru eskalasi ke cfsolve"""
+    for attempt in range(retries):
+        try:
+            kwargs = {
+                "impersonate": "chrome124",
+                "timeout": timeout,
+                "allow_redirects": True,
+                "headers": {
+                    "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    "Referer": "https://www.google.com/"
+                }
+            }
+            if PROXY_URL:
+                kwargs["proxy"] = PROXY_URL
+            r = requests.get(target_url, **kwargs)
+            text = r.text
+            if r.status_code == 200 and "Just a moment" not in text and "challenge-platform" not in text:
+                return text
+            if r.status_code in (403, 503) or "Just a moment" in text or "challenges.cloudflare.com" in text:
+                print(f"[fetch_smart] Target {target_url} terhadang Cloudflare ({r.status_code}), eskalasi ke cfsolve...")
+                break
+        except Exception as e:
+            print(f"[fetch_smart] Attempt {attempt+1} err: {e}")
+        time.sleep(0.5)
+
+    return fetch_with_cfsolve(target_url)
 
 def fetch_with_cfsolve(target_url: str) -> str:
     """Tembus Cloudflare Challenge halaman menggunakan cfsolve"""
@@ -114,9 +145,9 @@ def search_movies(query: str, page: int = 1):
     """Cari film & series via backend LK21 (gudangvape.com API) dengan pagination"""
     clean_q = query.replace("'", "").replace("’", "").strip()
     search_url = f"https://gudangvape.com/search.php?s={urllib.parse.quote(clean_q)}&page={page}"
-    raw_json = fetch_with_cfsolve(search_url)
+    raw_json = fetch_smart(search_url)
     if not raw_json and clean_q != query:
-        raw_json = fetch_with_cfsolve(f"https://gudangvape.com/search.php?s={urllib.parse.quote(query)}&page={page}")
+        raw_json = fetch_smart(f"https://gudangvape.com/search.php?s={urllib.parse.quote(query)}&page={page}")
     if not raw_json:
         return {"total_pages": 1, "data": []}
     
@@ -144,7 +175,7 @@ def search_movies(query: str, page: int = 1):
 def get_series_detail(slug: str):
     """Ambil detail series/drakor & daftar episode dari tv.nontondrama.vip"""
     series_url = f"{BASE_SERIES}/{slug}"
-    html = fetch_with_cfsolve(series_url)
+    html = fetch_smart(series_url)
     if not html:
         return None
 
@@ -304,7 +335,7 @@ def get_episode_download(ep_slug: str):
     # Jika shortcut gagal, baru fallback buka halaman webnya
     if not downloads:
         ep_url = f"{BASE_SERIES}/{ep_slug}"
-        html = fetch_with_cfsolve(ep_url)
+        html = fetch_smart(ep_url)
         if html:
             soup = BeautifulSoup(html, "html.parser")
             for a in soup.find_all("a", href=True):
@@ -320,7 +351,7 @@ def get_episode_download(ep_slug: str):
 def get_movie_detail(slug: str):
     """Ambil detail film & direct download link"""
     movie_url = f"{BASE_LK21}/{slug}"
-    html = fetch_with_cfsolve(movie_url)
+    html = fetch_smart(movie_url)
     if not html:
         return None
         
