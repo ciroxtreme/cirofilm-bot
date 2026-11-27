@@ -68,7 +68,7 @@ def get_active_lk21_domain() -> str:
 
 BASE_LK21 = get_active_lk21_domain()
 BASE_SERIES = "https://tv.nontondrama.vip"
-DEFAULT_SITEKEY = "0x4AAAAAAD1B9GOEfUpOVP4w"
+DEFAULT_SITEKEY = "0x4AAAAAAGCnLBqHUlVDzfAZ"
 
 LAST_ERROR = ""
 
@@ -76,16 +76,18 @@ PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 
 def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
-    """Ambil data cerdas dengan header Origin & Referer resmi LK21 agar API gudangvape tembus 200 OK seketika"""
+    """Ambil data cerdas dengan header Origin & Referer resmi LK21 serta impersonasi Safari Mobile untuk menembus proteksi 302/404"""
+    # Bersihkan target_url dari trailing slash jika mengakses halaman detail LK21
+    clean_target = target_url.rstrip("/") if "lk21official" in target_url else target_url
     for attempt in range(retries):
         try:
             kwargs = {
-                "impersonate": "chrome124",
+                "impersonate": "safari17_0",
                 "timeout": timeout,
                 "allow_redirects": True,
                 "headers": {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                    "Accept": "application/json, text/plain, */*",
+                    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8",
                     "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
                     "Referer": f"{get_active_lk21_domain()}/",
                     "Origin": get_active_lk21_domain()
@@ -93,20 +95,20 @@ def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
             }
             if PROXY_URL:
                 kwargs["proxy"] = PROXY_URL
-            r = requests.get(target_url, **kwargs)
+            r = requests.get(clean_target, **kwargs)
             text = r.text
-            if r.status_code == 200 and "Just a moment" not in text and "challenge-platform" not in text:
-                print(f"[fetch_smart success] {target_url} returned 200 OK ({len(text)} bytes)")
+            if r.status_code == 200 and "Just a moment" not in text and "challenge-platform" not in text and "Halaman Tidak Ditemukan" not in text:
+                print(f"[fetch_smart success] {clean_target} returned 200 OK ({len(text)} bytes)")
                 return text
-            print(f"[fetch_smart warning] {target_url} returned {r.status_code}")
+            print(f"[fetch_smart warning] {clean_target} returned {r.status_code}")
             if r.status_code in (403, 503) or "Just a moment" in text or "challenges.cloudflare.com" in text:
-                print(f"[fetch_smart] Target {target_url} terhadang Cloudflare ({r.status_code}), eskalasi ke cfsolve...")
+                print(f"[fetch_smart] Target {clean_target} terhadang Cloudflare ({r.status_code}), eskalasi ke cfsolve...")
                 break
         except Exception as e:
             print(f"[fetch_smart] Attempt {attempt+1} err: {e}")
         time.sleep(0.5)
 
-    return fetch_with_cfsolve(target_url)
+    return fetch_with_cfsolve(clean_target)
 
 def fetch_with_cfsolve(target_url: str) -> str:
     """Tembus Cloudflare Challenge halaman menggunakan cfsolve"""
@@ -334,11 +336,16 @@ def get_download_links_from_gateway(dl_gateway: str):
     gw_slug = parts[-1]
 
     downloads = []
-    turnstile_token = solve_turnstile_token(f"https://dadadidi.de/get/{gw_slug}", DEFAULT_SITEKEY)
+    gateway_url = f"https://dadadidi.de/{gw_slug}/"
+    turnstile_token = solve_turnstile_token(gateway_url, DEFAULT_SITEKEY)
+    if not turnstile_token:
+        # Coba fallback solve dengan format tanpa trailing slash jika diperlukan
+        turnstile_token = solve_turnstile_token(f"https://dadadidi.de/{gw_slug}", DEFAULT_SITEKEY)
+
     if turnstile_token:
         headers = {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
-            "Referer": f"https://dadadidi.de/get/{gw_slug}",
+            "Referer": gateway_url,
             "Origin": "https://dadadidi.de",
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "X-Requested-With": "XMLHttpRequest",
@@ -349,7 +356,7 @@ def get_download_links_from_gateway(dl_gateway: str):
                 f"https://dadadidi.de/verifying.php?slug={gw_slug}",
                 headers=headers,
                 data=data,
-                impersonate="chrome124",
+                impersonate="safari17_0",
                 timeout=15
             )
             if r.status_code == 200 and "table" in r.text:
