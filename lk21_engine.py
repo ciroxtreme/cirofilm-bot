@@ -26,6 +26,9 @@ if not os.path.exists(PROFILE_JSON):
     PROFILE_JSON = "/home/container/files/cfsolve-repo/profiles/safari-26-ios.json"
 
 
+# --- PROXY CONFIGURATION ---
+PROXY_URL = os.environ.get("PROXY_URL", "").strip()
+
 # --- DYNAMIC LK21 ACTIVE DOMAIN RESOLVER ---
 DEFAULT_BASE_LK21 = "https://tv13.lk21official.cc"
 CURRENT_BASE_LK21 = DEFAULT_BASE_LK21
@@ -133,13 +136,13 @@ def fetch_with_cfsolve(target_url: str) -> str:
             with open(cleared_file, "r", encoding="utf-8", errors="ignore") as f:
                 return f.read()
 
-        # 2. Cek page.html: Jika halaman ternyata LANGSUNG tembus HTTP 200 OK (tanpa ada tantangan Turnstile)
+        # 2. Cek page.html: Jika halaman ternyata LANGSUNG tembus HTTP 200 OK
         page_file = os.path.join(out_dir, "page.html")
         if os.path.exists(page_file):
             with open(page_file, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
-            if len(content) > 1000 and "Just a moment" not in content and "challenge-platform" not in content:
-                print(f"[cfsolve] Direct HTTP 200 OK without Turnstile ({len(content)} bytes)")
+            if len(content) > 1000 and "Just a moment" not in content and "Halaman Tidak Ditemukan" not in content:
+                print(f"[cfsolve] Direct HTTP 200 OK ({len(content)} bytes)")
                 return content
 
         if res.returncode != 0:
