@@ -25,7 +25,7 @@ if not os.path.exists(CHALLENGE_BIN):
 if not os.path.exists(PROFILE_JSON):
     PROFILE_JSON = "/home/container/files/cfsolve-repo/profiles/safari-26-ios.json"
 
-BASE_LK21 = "https://tv12.lk21official.cc"
+BASE_LK21 = "https://tv13.lk21official.cc"
 BASE_SERIES = "https://tv.nontondrama.vip"
 DEFAULT_SITEKEY = "0x4AAAAAAD1B9GOEfUpOVP4w"
 
@@ -35,7 +35,7 @@ PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 
 def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
-    """Ambil data cerdas: coba curl_cffi direct / WARP dulu, jika 403 / Turnstile challenge baru eskalasi ke cfsolve"""
+    """Ambil data cerdas dengan header Origin & Referer resmi LK21 agar API gudangvape tembus 200 OK seketika"""
     for attempt in range(retries):
         try:
             kwargs = {
@@ -43,9 +43,11 @@ def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
                 "timeout": timeout,
                 "allow_redirects": True,
                 "headers": {
-                    "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                    "Referer": "https://www.google.com/"
+                    "Accept": "application/json, text/plain, */*",
+                    "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+                    "Referer": "https://tv13.lk21official.cc/",
+                    "Origin": "https://tv13.lk21official.cc"
                 }
             }
             if PROXY_URL:
@@ -53,7 +55,9 @@ def fetch_smart(target_url: str, retries: int = 2, timeout: int = 15) -> str:
             r = requests.get(target_url, **kwargs)
             text = r.text
             if r.status_code == 200 and "Just a moment" not in text and "challenge-platform" not in text:
+                print(f"[fetch_smart success] {target_url} returned 200 OK ({len(text)} bytes)")
                 return text
+            print(f"[fetch_smart warning] {target_url} returned {r.status_code}")
             if r.status_code in (403, 503) or "Just a moment" in text or "challenges.cloudflare.com" in text:
                 print(f"[fetch_smart] Target {target_url} terhadang Cloudflare ({r.status_code}), eskalasi ke cfsolve...")
                 break
