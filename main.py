@@ -259,7 +259,7 @@ def execute_paged_search(chat_id: int, message_id: int, cid: str):
                     "title": it["title"],
                     "year": it.get("year", ""),
                     "rating": it.get("rating", ""),
-                    "poster": f"https://poster.assetsy.de/wp-content/uploads/{it['poster']}" if it.get("poster") else "",
+                    "poster": it.get("poster", "") if (it.get("poster", "").startswith("http")) else (f"https://poster.assetsy.de/wp-content/uploads/{it['poster']}" if it.get("poster") else ""),
                     "type": it["type"]
                 }
                 item_cid = dk_cache_put(meta)
@@ -527,24 +527,37 @@ def handle_download_callback(call):
             f"{direct_text}"
         )
 
-        bot.delete_message(call.message.chat.id, status_msg.message_id)
-
+        sent = False
         if detail.get("poster"):
-            bot.send_photo(
-                call.message.chat.id,
-                photo=detail["poster"],
-                caption=caption,
-                reply_markup=markup
-            )
-        else:
+            try:
+                bot.send_photo(
+                    call.message.chat.id,
+                    photo=detail["poster"],
+                    caption=caption,
+                    reply_markup=markup
+                )
+                sent = True
+            except Exception as pe:
+                print(f"[send_photo error] {pe}, fallback ke send_message")
+                sent = False
+
+        if not sent:
             bot.send_message(
                 call.message.chat.id,
                 text=caption,
                 reply_markup=markup
             )
 
+        try:
+            bot.delete_message(call.message.chat.id, status_msg.message_id)
+        except Exception:
+            pass
+
     except Exception as e:
-        bot.edit_message_text(f"⚠️ Terjadi error: {e}", chat_id=call.message.chat.id, message_id=status_msg.message_id)
+        try:
+            bot.edit_message_text(f"⚠️ Terjadi error: {e}", chat_id=call.message.chat.id, message_id=status_msg.message_id)
+        except Exception:
+            pass
 
 # ==================== DRAKORKITA HANDLERS ====================
 
@@ -614,24 +627,37 @@ def handle_drakorkita_episodes(call):
             f"{guide_text}"
         )
 
-        bot.delete_message(call.message.chat.id, status_msg.message_id)
-
+        sent = False
         if detail.get("poster"):
-            bot.send_photo(
-                call.message.chat.id,
-                photo=detail["poster"],
-                caption=caption,
-                reply_markup=markup
-            )
-        else:
+            try:
+                bot.send_photo(
+                    call.message.chat.id,
+                    photo=detail["poster"],
+                    caption=caption,
+                    reply_markup=markup
+                )
+                sent = True
+            except Exception as pe:
+                print(f"[send_photo error] {pe}, fallback ke send_message")
+                sent = False
+
+        if not sent:
             bot.send_message(
                 call.message.chat.id,
                 text=caption,
                 reply_markup=markup
             )
 
+        try:
+            bot.delete_message(call.message.chat.id, status_msg.message_id)
+        except Exception:
+            pass
+
     except Exception as e:
-        bot.edit_message_text(f"⚠️ Terjadi error: {e}", chat_id=call.message.chat.id, message_id=status_msg.message_id)
+        try:
+            bot.edit_message_text(f"⚠️ Terjadi error: {e}", chat_id=call.message.chat.id, message_id=status_msg.message_id)
+        except Exception:
+            pass
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("dep:"))
 def handle_drakorkita_download(call):
