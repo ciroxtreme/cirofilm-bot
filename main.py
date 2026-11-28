@@ -263,11 +263,8 @@ def execute_paged_search(chat_id: int, message_id: int, cid: str):
                     "type": it["type"]
                 }
                 item_cid = dk_cache_put(meta)
-                # Jika slug cukup pendek (<=50 byte), sertakan langsung di callback_data agar kebal restart!
-                if len(it["slug"]) <= 50:
-                    cb_data = f"ser:s:{it['slug']}" if is_series else f"dl:s:{it['slug']}"
-                else:
-                    cb_data = f"ser:{item_cid}" if is_series else f"dl:{item_cid}"
+                # Simpan ID cache agar metadata poster, title, year, rating dari pencarian selalu terbawa
+                cb_data = f"ser:{item_cid}" if is_series else f"dl:{item_cid}"
                 markup.add(InlineKeyboardButton(btn_text, callback_data=cb_data))
 
         if results_dk:
@@ -508,20 +505,26 @@ def handle_download_callback(call):
 
         markup = InlineKeyboardMarkup()
         active_domain = lk21_engine.get_active_lk21_domain()
-        if detail.get("downloads"):
+        has_downloads = bool(detail.get("downloads"))
+        if has_downloads:
             for dl in detail["downloads"]:
                 label = f"📥 {dl['provider']} [{dl['quality']}]"
                 markup.add(InlineKeyboardButton(label, url=dl["url"]))
+            direct_text = "⚡ <b>Pilih direct link download di bawah ini (Tanpa Iklan):</b>"
         else:
-            markup.add(InlineKeyboardButton("🌐 Tonton di Web LK21", url=f"{active_domain}/{slug}"))
+            markup.add(InlineKeyboardButton("🌐 Tonton / Download di Web LK21", url=f"{active_domain}/{slug}"))
+            direct_text = "⚠️ <i>Direct link download Turnstile gateway sedang terkunci.\nSilakan tonton atau unduh lewat link web resmi di bawah:</i>"
 
         synopsis_txt = detail.get("synopsis", "")
-        synopsis_display = f"\n\n📝 <b>Sinopsis:</b>\n<i>{synopsis_txt[:350]}...</i>" if synopsis_txt else ""
+        synopsis_display = f"\n\n📝 <b>Sinopsis:</b>\n<i>{synopsis_txt[:400]}...</i>" if synopsis_txt else ""
+
+        year_str = f" ({cached_meta.get('year')})" if cached_meta.get('year') and str(cached_meta.get('year')) not in detail['title'] else ""
+        rating_str = f" ⭐ {cached_meta.get('rating')}" if cached_meta.get('rating') and cached_meta.get('rating') != "-" else ""
 
         caption = (
-            f"🎬 <b>{detail['title']}</b>"
+            f"🎬 <b>{detail['title']}{year_str}</b>{rating_str}"
             f"{synopsis_display}\n\n"
-            f"⚡ <b>Pilih direct link download di bawah ini (Tanpa Iklan):</b>"
+            f"{direct_text}"
         )
 
         bot.delete_message(call.message.chat.id, status_msg.message_id)
