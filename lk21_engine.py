@@ -31,6 +31,13 @@ PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 # --- DYNAMIC LK21 ACTIVE DOMAIN RESOLVER ---
 DEFAULT_BASE_LK21 = "https://tv13.lk21official.cc"
+LK21_FALLBACK_DOMAINS = [
+    "https://tv13.lk21official.cc",
+    "https://tv12.lk21official.cc",
+    "https://tv11.lk21official.cc",
+    "https://lk21official.cc",
+    "https://lk21.my"
+]
 CURRENT_BASE_LK21 = DEFAULT_BASE_LK21
 _last_domain_check = 0
 
@@ -163,36 +170,55 @@ def fetch_with_cfsolve(target_url: str) -> str:
         shutil.rmtree(out_dir, ignore_errors=True)
 
 def solve_turnstile_token(page_url: str, sitekey: str = DEFAULT_SITEKEY) -> str:
-    """Selesaikan Turnstile widget untuk mendapatkan validasi token"""
+    """Selesaikan Turnstile widget untuk mendapatkan validasi token dengan multi-profile fallback"""
     global LAST_ERROR
-    out_dir = tempfile.mkdtemp(prefix="cfsolve_widget_", dir=TMP_DIR)
-    try:
-        cmd = [
-            CHALLENGE_BIN,
-            "--page", page_url,
-            out_dir,
-            "--sitekey", sitekey,
-            "--blank-page",
-            "--solve",
-            "--fingerprint", PROFILE_JSON
-        ]
-        if PROXY_URL:
-            cmd.extend(["--proxy", PROXY_URL])
+    profiles_to_try = [PROFILE_JSON]
+    # Jika ada profile lain di direktori profiles/
+    profiles_dir = os.path.join(CURRENT_DIR, "profiles")
+    if os.path.exists(profiles_dir):
+        for pf in os.listdir(profiles_dir):
+            full_p = os.path.join(profiles_dir, pf)
+            if full_p.endswith(".json") and full_p not in profiles_to_try:
+                profiles_to_try.append(full_p)
 
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=50)
-        lines = res.stdout.strip().split("\n")
-        if lines:
-            token = lines[-1].strip()
-            if len(token) > 100:
-                return token
-        LAST_ERROR = f"Widget solve failed. stderr: {res.stderr[:200]}"
-        return ""
-    except Exception as e:
-        LAST_ERROR = f"Widget Exception: {e}"
-        print(f"[turnstile error] {e}")
-        return ""
-    finally:
-        shutil.rmtree(out_dir, ignore_errors=True)
+    for pfile in profiles_to_try:
+        out_dir = tempfile.mkdtemp(prefix="cfsolve_widget_", dir=TMP_DIR)
+        try:
+            cmd = [
+                CHALLENGE_BIN,
+                "--page", page_url,
+                out_dir,
+                "--sitekey", sitekey,
+                "--blank-page",
+                "--solve",
+                "--fingerprint", pfile
+            ]
+            if PROXY_URL:
+                cmd.extend(["--proxy", PROXY_URL])
+
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=35)
+            # Ambil token dari token file atau stdout
+            token_file = os.path.join(out_dir, "token.txt")
+            if os.path.exists(token_file):
+                with open(token_file, "r", encoding="utf-8", errors="ignore") as tf:
+                    t = tf.read().strip()
+                    if len(t) > 50:
+                        return t
+
+            lines = res.stdout.strip().split("\n")
+            for line in reversed(lines):
+                token_candidate = line.strip()
+                if len(token_candidate) > 50 and not token_candidate.startswith("{") and " " not in token_candidate:
+                    return token_candidate
+
+            LAST_ERROR = f"Widget solve failed with {os.path.basename(pfile)}. stderr: {res.stderr[:200]}"
+        except Exception as e:
+            LAST_ERROR = f"Widget Exception: {e}"
+            print(f"[turnstile error with {os.path.basename(pfile)}] {e}")
+        finally:
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+    return ""
 
 def search_movies(query: str, page: int = 1):
     """Cari film & series via backend LK21 (gudangvape.com API) dengan pagination"""
